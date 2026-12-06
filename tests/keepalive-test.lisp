@@ -59,3 +59,26 @@
            (sse-protocol:stop-sse-keepalive ka)
            (ok (search ":ping" (get-output-stream-string out))))
       (when ka (sse-protocol:stop-sse-keepalive ka)))))
+
+;;; #16: a comment does not turn an empty-data event into a keepalive.
+
+(defun %block-data (string &rest keys)
+  (mapcar #'sse-protocol:sse-event-data
+          (with-input-from-string (in string)
+            (apply #'sse-protocol:collect-sse-events in keys))))
+
+(deftest comment-with-empty-data-dispatches
+  ;; mixed block: comment + bare data:
+  (ok (equal '("" "next")
+             (%block-data (format nil ":c~%data:~%~%data: next~%~%"))))
+  ;; empty-data-only block
+  (ok (equal '("" "next")
+             (%block-data (format nil "data:~%~%data: next~%~%"))))
+  ;; comment-only block stays a keepalive
+  (ok (equal '("next")
+             (%block-data (format nil ":c~%~%data: next~%~%"))))
+  (ok (equal '("" "next")
+             (%block-data (format nil ":c~%~%data: next~%~%") :include-keepalives t)))
+  ;; named ping with empty data is still a keepalive
+  (ok (equal '("next")
+             (%block-data (format nil "event: ping~%data:~%~%data: next~%~%")))))

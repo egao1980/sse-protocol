@@ -1,5 +1,5 @@
 (defsystem "sse-protocol"
-  :version "0.1.2"
+  :version "0.1.3"
   :description "CLOS SSE (text/event-stream) protocol for cl-stack"
   :author "egao1980"
   :license "MIT"
@@ -15,7 +15,7 @@
   :in-order-to ((test-op (test-op "sse-protocol/tests"))))
 
 (defsystem "sse-protocol/tests"
-  :depends-on ("sse-protocol" "rove")
+  :depends-on ("sse-protocol" "rove" "trivial-gray-streams" "bordeaux-threads" "babel")
   :pathname "tests"
   :serial t
   :components ((:file "package")
@@ -26,7 +26,8 @@
                (:file "protocol-test")
                (:file "compliance-test")
                (:file "keepalive-test")
-               (:file "object-stream-test"))
+               (:file "object-stream-test")
+               (:file "live-stream-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
                (error "tests failed for ~A" (component-name c)))))
