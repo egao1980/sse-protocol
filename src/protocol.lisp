@@ -159,26 +159,46 @@
 
 ;;; A CR ends a line at once (WHATWG). An LF right after it belongs to the
 ;;; same CRLF and is dropped on the next read, so a live stream never waits
-;;; for a byte past a complete line. Pending CRs are keyed by stream.
+;;; for a byte past a complete line. Per-stream read state (pending CR,
+;;; stream started) is kept in a weak table keyed by stream.
 
-(defvar *%after-cr*
+(defvar *%stream-flags*
   (make-hash-table :test 'eq
                    #+(or sbcl ecl abcl) :weakness
                    #+ccl :weak
                    #+(or sbcl ecl abcl ccl) :key))
 
-(defvar *%after-cr-lock* (bt:make-lock "sse-after-cr"))
+(defvar *%stream-flags-lock* (bt:make-lock "sse-stream-flags"))
+
+(defun %set-stream-flag (stream flag)
+  "Set FLAG on STREAM. T when it was not set before."
+  (bt:with-lock-held (*%stream-flags-lock*)
+    (let ((flags (gethash stream *%stream-flags*)))
+      (unless (member flag flags)
+        (setf (gethash stream *%stream-flags*) (cons flag flags))
+        t))))
+
+(defun %take-stream-flag (stream flag)
+  "T (and clear it) when FLAG is set on STREAM."
+  (bt:with-lock-held (*%stream-flags-lock*)
+    (let ((flags (gethash stream *%stream-flags*)))
+      (when (member flag flags)
+        (let ((rest (remove flag flags)))
+          (if rest
+              (setf (gethash stream *%stream-flags*) rest)
+              (remhash stream *%stream-flags*)))
+        t))))
 
 (defun %note-cr (stream)
-  (bt:with-lock-held (*%after-cr-lock*)
-    (setf (gethash stream *%after-cr*) t)))
+  (%set-stream-flag stream :after-cr))
 
 (defun %take-cr (stream)
   "T (and forget it) when the last line read from STREAM ended in CR."
-  (bt:with-lock-held (*%after-cr-lock*)
-    (when (gethash stream *%after-cr*)
-      (remhash stream *%after-cr*)
-      t)))
+  (%take-stream-flag stream :after-cr))
+
+(defun %first-event-read-p (stream)
+  "T on the first event read from bare STREAM (WHATWG: BOM only there)."
+  (%set-stream-flag stream :started))
 
 (defun %octets-to-utf8 (bytes)
   (babel:octets-to-string bytes :encoding :utf-8))
@@ -346,7 +366,7 @@
     (stream
      (%read-sse-event source :include-empty include-empty
                              :include-keepalives include-keepalives
-                             :strip-bom t))))
+                             :strip-bom (%first-event-read-p source)))))
 
 (defun write-sse-event (stream event &key flush)
   "Write EVENT onto STREAM (character or UTF-8 binary). FLUSH → finish-output."
