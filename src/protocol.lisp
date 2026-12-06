@@ -398,8 +398,12 @@
     (nreverse out)))
 
 (defgeneric backend-read-sse-event (backend stream &key)
-  (:method ((backend sse-backend) stream &key include-empty)
-    (read-sse-event stream :include-empty include-empty)))
+  (:documentation "Read one event from STREAM via BACKEND.
+   Keys are those of READ-SSE-EVENT (:include-empty, :include-keepalives).")
+  (:method ((backend sse-backend) stream
+            &key include-empty include-keepalives &allow-other-keys)
+    (read-sse-event stream :include-empty include-empty
+                           :include-keepalives include-keepalives)))
 
 (defgeneric backend-write-sse-event (backend stream event &key flush)
   (:method ((backend sse-backend) stream event &key flush)
