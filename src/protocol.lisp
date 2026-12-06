@@ -157,18 +157,28 @@
   (let ((et (ignore-errors (stream-element-type stream))))
     (not (and et (ignore-errors (subtypep et 'character))))))
 
-(defvar *%binary-unread* (make-hash-table :test 'eq))
+;;; A CR ends a line at once (WHATWG). An LF right after it belongs to the
+;;; same CRLF and is dropped on the next read, so a live stream never waits
+;;; for a byte past a complete line. Pending CRs are keyed by stream.
 
-(defun %read-binary-byte (stream)
-  (let ((pending (gethash stream *%binary-unread*)))
-    (cond
-      (pending
-       (remhash stream *%binary-unread*)
-       pending)
-      (t (read-byte stream nil :eof)))))
+(defvar *%after-cr*
+  (make-hash-table :test 'eq
+                   #+(or sbcl ecl abcl) :weakness
+                   #+ccl :weak
+                   #+(or sbcl ecl abcl ccl) :key))
 
-(defun %unread-binary-byte (stream byte)
-  (setf (gethash stream *%binary-unread*) byte))
+(defvar *%after-cr-lock* (bt:make-lock "sse-after-cr"))
+
+(defun %note-cr (stream)
+  (bt:with-lock-held (*%after-cr-lock*)
+    (setf (gethash stream *%after-cr*) t)))
+
+(defun %take-cr (stream)
+  "T (and forget it) when the last line read from STREAM ended in CR."
+  (bt:with-lock-held (*%after-cr-lock*)
+    (when (gethash stream *%after-cr*)
+      (remhash stream *%after-cr*)
+      t)))
 
 (defun %octets-to-utf8 (bytes)
   (babel:octets-to-string bytes :encoding :utf-8))
@@ -176,27 +186,30 @@
 (defun %read-binary-line (stream)
   "Read one CR / LF / CRLF-terminated line from a binary stream → UTF-8 string or :eof."
   (let ((bytes (make-array 0 :element-type '(unsigned-byte 8)
-                              :adjustable t :fill-pointer 0)))
+                              :adjustable t :fill-pointer 0))
+        (skip-lf (%take-cr stream)))
     (loop
-      (let ((b (%read-binary-byte stream)))
+      (let ((b (read-byte stream nil :eof)))
         (cond
           ((eq b :eof)
            (return (if (zerop (length bytes))
                        :eof
                        (%octets-to-utf8 bytes))))
+          ((and skip-lf (= b 10))
+           (setf skip-lf nil))
           ((= b 10)
            (return (%octets-to-utf8 bytes)))
           ((= b 13)
-           (let ((n (%read-binary-byte stream)))
-             (unless (or (eq n :eof) (= n 10))
-               (%unread-binary-byte stream n)))
+           (%note-cr stream)
            (return (%octets-to-utf8 bytes)))
-          (t (vector-push-extend b bytes)))))))
+          (t (setf skip-lf nil)
+             (vector-push-extend b bytes)))))))
 
 (defun %read-character-line (stream)
   "Read one CR / LF / CRLF-terminated line from a character stream."
   (let ((chars (make-array 0 :element-type 'character
-                              :adjustable t :fill-pointer 0)))
+                              :adjustable t :fill-pointer 0))
+        (skip-lf (%take-cr stream)))
     (loop
       (let ((c (read-char stream nil :eof)))
         (cond
@@ -204,17 +217,20 @@
            (return (if (zerop (length chars))
                        :eof
                        (coerce chars 'string))))
+          ((and skip-lf (char= c #\newline))
+           (setf skip-lf nil))
           ((char= c #\newline)
            (return (coerce chars 'string)))
           ((char= c #\return)
-           (let ((n (peek-char nil stream nil :eof)))
-             (when (eql n #\newline)
-               (read-char stream)))
+           (%note-cr stream)
            (return (coerce chars 'string)))
-          (t (vector-push-extend c chars)))))))
+          (t (setf skip-lf nil)
+             (vector-push-extend c chars)))))))
 
 (defun read-sse-line (stream)
-  "Read one event-stream line (CR/LF stripped). :eof at end."
+  "Read one event-stream line (CR/LF stripped). :eof at end.
+   Returns as soon as the terminator arrives; the LF of a CRLF split
+   across reads is skipped by the next call on the same stream."
   (if (%binary-stream-p stream)
       (%read-binary-line stream)
       (%read-character-line stream)))
@@ -241,8 +257,15 @@
    event: line), which a browser would not dispatch."
   (or include-empty data-seen-p))
 
+(defun %keepalive-block-p (event data-seen-p)
+  "SSE-KEEPALIVE-P for a parsed block. A block with a data field (even
+   `data:` alone) is an event, not a comment-only keepalive."
+  (and (sse-keepalive-p event)
+       (or (not data-seen-p)
+           (equal (sse-event-type event) *sse-keepalive-event-type*))))
+
 (defun %keep-event-p (event data-seen-p include-empty include-keepalives)
-  (if (sse-keepalive-p event)
+  (if (%keepalive-block-p event data-seen-p)
       include-keepalives
       (%dispatchable-p data-seen-p include-empty)))
 
