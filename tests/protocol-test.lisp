@@ -239,6 +239,28 @@
     (ok (= 1 (length evs)))
     (ok (equal "hello" (sse-protocol:sse-event-data (first evs))))))
 
+(deftest bom-only-at-bare-stream-start
+  ;; WHATWG: one BOM at stream start. A later U+FEFF makes the field
+  ;; name "U+FEFF data" (unknown), so the second block does not dispatch.
+  (let* ((in (make-string-input-stream
+              (format nil "~cdata: a~%~%~cdata: b~%~%" (code-char #xfeff) (code-char #xfeff))))
+         (a (sse-protocol:read-sse-event in))
+         (b (sse-protocol:read-sse-event in)))
+    (ok (equal "a" (sse-protocol:sse-event-data a)))
+    (ok (null b)))
+  (let* ((in (make-string-input-stream
+              (format nil "data: a~%~%~cdata: b~%~%" (code-char #xfeff))))
+         (a (sse-protocol:read-sse-event in)))
+    (ok (equal "a" (sse-protocol:sse-event-data a)))
+    (ok (null (sse-protocol:read-sse-event in)))))
+
+(deftest bom-only-at-reader-start
+  (let ((r (sse-protocol:make-sse-reader
+            (make-string-input-stream
+             (format nil "~cdata: a~%~%~cdata: b~%~%" (code-char #xfeff) (code-char #xfeff))))))
+    (ok (equal "a" (sse-protocol:sse-event-data (sse-protocol:read-sse-event r))))
+    (ok (null (sse-protocol:read-sse-event r)))))
+
 (deftest binary-stream-roundtrip
   (let* ((wire (list (ev :id "1" :data "α")
                      (ev :event "ping" :data "ok")))
