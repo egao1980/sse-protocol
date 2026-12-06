@@ -24,7 +24,7 @@ Lines end at CR, LF or CRLF. A CR completes the line at once, so an event ending
 
 `retry:` is parsed onto `sse-reader-retry`. Client reconnect (`open-sse :reconnect t` — sleep that delay, reopen with `Last-Event-ID`) lives in **sse-backend-http**, not here.
 
-Keepalives (independent of object streams): comment `: ping` by default. `make-sse-keepalive` starts an idle timer; `read-sse-event` skips them unless `:include-keepalives t`. Style `:comment` | `:event`; interval via `*sse-keepalive-interval*` (default 15s) or `make-sse-keepalive :interval`.
+Keepalives (independent of object streams): comment `: ping` by default. `make-sse-keepalive` starts an idle timer; `read-sse-event` (and the default `backend-read-sse-event`) skips them unless `:include-keepalives t`. Style `:comment` | `:event`; interval via `*sse-keepalive-interval*` (default 15s) or `make-sse-keepalive :interval`.
 
 Object streams (`io-protocol`, independent of keepalives):
 

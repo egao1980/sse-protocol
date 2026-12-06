@@ -82,3 +82,18 @@
   ;; named ping with empty data is still a keepalive
   (ok (equal '("next")
              (%block-data (format nil "event: ping~%data:~%~%data: next~%~%")))))
+
+;;; #20: the default backend-read-sse-event passes :include-keepalives.
+
+(deftest backend-read-include-keepalives
+  (let ((wire (concatenate 'string
+                           (sse-protocol:encode-sse-event
+                            (sse-protocol:make-sse-keepalive-event))
+                           (wire :data "hi")))
+        (backend (make-instance 'sse-protocol:sse-backend)))
+    (with-input-from-string (in wire)
+      (ok (sse-protocol:sse-keepalive-p
+           (sse-protocol:backend-read-sse-event backend in :include-keepalives t))))
+    (with-input-from-string (in wire)
+      (ok (equal "hi" (sse-protocol:sse-event-data
+                       (sse-protocol:backend-read-sse-event backend in)))))))
