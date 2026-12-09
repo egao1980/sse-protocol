@@ -1,7 +1,7 @@
 (defsystem "sse-protocol"
   :version "0.1.5"
   :description "CLOS SSE (text/event-stream) protocol for cl-stack"
-  :author "egao1980"
+  :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ("uiop" "babel" "bordeaux-threads" "io-protocol")
   :properties (:cl-repo (:ci (:with ("dissect"))))
