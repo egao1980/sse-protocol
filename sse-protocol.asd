@@ -1,5 +1,5 @@
 (defsystem "sse-protocol"
-  :version "0.1.5"
+  :version "0.1.6"
   :description "CLOS SSE (text/event-stream) protocol for cl-stack"
   :author "Nikolai Matiushev"
   :license "MIT"

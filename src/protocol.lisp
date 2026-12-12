@@ -82,34 +82,60 @@
        (or (sse-event-comment event) (sse-event-retry event))
        t))
 
+(defun %split-sse-lines (string)
+  "Split STRING at CR LF, lone CR and LF: the line ends the decoder sees."
+  (let ((lines '()) (start 0) (i 0) (n (length string)))
+    (loop while (< i n)
+          do (let ((c (char string i)))
+               (cond ((or (char= c #\Newline) (char= c #\Return))
+                      (push (subseq string start i) lines)
+                      (incf i (if (and (char= c #\Return)
+                                       (< (1+ i) n)
+                                       (char= (char string (1+ i)) #\Newline))
+                                  2 1))
+                      (setf start i))
+                     (t (incf i)))))
+    (push (subseq string start) lines)
+    (nreverse lines)))
+
+(defun %single-line-field (name value)
+  "VALUE printed for field NAME; signals SSE-ERROR when it holds CR or LF."
+  (let ((text (princ-to-string value)))
+    (when (find-if (lambda (c) (member c '(#\Return #\Newline))) text)
+      (error 'sse-error
+             :message (format nil "~a field contains a line break: ~s" name text)))
+    text))
+
 (defun encode-sse-event (event &key)
   "Serialize EVENT to a WHATWG event-stream block (trailing blank line).
    Every event that is not a comment/retry-only control block carries a
    data line, so it dispatches in a browser EventSource: empty or NIL data
-   is written as a bare `data:` line (dispatched with data \"\")."
-  (with-output-to-string (out)
-    (when (sse-event-comment event)
-      (dolist (line (uiop:split-string (sse-event-comment event)
-                                       :separator '(#\newline)))
-        (format out ":~a~%" line)))
-    (when (sse-event-id event)
-      (format out "id: ~a~%" (sse-event-id event)))
-    (when (sse-event-type event)
-      (format out "event: ~a~%" (sse-event-type event)))
-    (when (sse-event-retry event)
-      (format out "retry: ~a~%" (sse-event-retry event)))
-    (let ((data (or (sse-event-data event) "")))
-      (cond
-        ((plusp (length data))
-         (if (find #\newline data)
-             (dolist (line (uiop:split-string data :separator '(#\newline)))
-               (format out "data: ~a~%" line))
-             (format out "data: ~a~%" data)))
-        ((%control-block-p event))
-        ;; WHATWG: a block whose data buffer stays empty is not dispatched.
-        ;; A bare `data:` line makes the buffer "\n", dispatched as "".
-        (t (format out "data:~%"))))
-    (terpri out)))
+   is written as a bare `data:` line (dispatched with data \"\").
+   Data and comment are split at CR LF, CR and LF (each becomes its own
+   line; the reader joins data lines with LF). A CR or LF in the id, event
+   type or retry signals SSE-ERROR."
+  (let ((id (and (sse-event-id event) (%single-line-field "id" (sse-event-id event))))
+        (type (and (sse-event-type event)
+                   (%single-line-field "event" (sse-event-type event))))
+        (retry (and (sse-event-retry event)
+                    (%single-line-field "retry" (sse-event-retry event)))))
+    (with-output-to-string (out)
+      (when (sse-event-comment event)
+        (dolist (line (%split-sse-lines (sse-event-comment event)))
+          (format out ":~a~%" line)))
+      (when id (format out "id: ~a~%" id))
+      (when type (format out "event: ~a~%" type))
+      (when retry (format out "retry: ~a~%" retry))
+      (let ((data (or (sse-event-data event) "")))
+        (cond
+          ((plusp (length data))
+           (dolist (line (%split-sse-lines data))
+             (format out "data: ~a~%" line)))
+          ((%control-block-p event))
+          ;; WHATWG: a block whose data buffer stays empty is not dispatched.
+          ;; A bare `data:` line makes the buffer "\n", dispatched as "".
+          (t (format out "data:~%"))))
+      (terpri out))))
 
 (defun decode-sse-block (string &key)
   "Parse one event block (no trailing blank line required).

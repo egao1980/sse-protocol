@@ -190,6 +190,42 @@
                                 (collect-string wire)))
                  (format nil "decoder ~s" wire)))))
 
+(deftest encode-cr-is-a-line-break
+  ;; The decoder ends a line at CR, LF or CR LF; the encoder must split the same way.
+  (let ((cr (string #\Return)) (crlf (format nil "~C~C" #\Return #\Newline)))
+    (ok (equal (wire :event "row" :data (format nil "x~aevent: pwn" cr))
+               (format nil "event: row~%data: x~%data: event: pwn~%~%")))
+    (ok (equal (wire :data (format nil "a~ab" crlf))
+               (format nil "data: a~%data: b~%~%")))
+    (ok (equal (wire :data (format nil "a~a~ab" cr cr))
+               (format nil "data: a~%data: ~%data: b~%~%")))
+    (ok (equal (wire :data (format nil "a~a" cr))
+               (format nil "data: a~%data: ~%~%")))
+    (ok (equal (wire :comment (format nil "ka~aid: 9" cr) :data "z")
+               (format nil ":ka~%:id: 9~%data: z~%~%")))))
+
+(deftest encode-cr-injection-decodes-safely
+  (let* ((cr (string #\Return))
+         (events (collect-string
+                  (wire :event "row" :id "1"
+                        :comment (format nil "c~aid: 66" cr)
+                        :data (format nil "x~aevent: pwn~aid: 99~aretry: 1" cr cr cr))))
+         (e (first events)))
+    (ok (= 1 (length events)))
+    (ok (equal "row" (sse-protocol:sse-event-type e)))
+    (ok (equal "1" (sse-protocol:sse-event-id e)))
+    (ok (null (sse-protocol:sse-event-retry e)))
+    (ok (equal (format nil "x~%event: pwn~%id: 99~%retry: 1")
+               (sse-protocol:sse-event-data e)))))
+
+(deftest encode-refuses-line-breaks-in-fields
+  (dolist (bad (list (format nil "a~Cdata: x" #\Return)
+                     (format nil "a~Cdata: x" #\Newline)
+                     (format nil "a~C~Cb" #\Return #\Newline)))
+    (ok (signals (wire :event bad :data "d") 'sse-protocol:sse-error) "event")
+    (ok (signals (wire :id bad :data "d") 'sse-protocol:sse-error) "id")
+    (ok (signals (wire :retry bad) 'sse-protocol:sse-error) "retry")))
+
 (deftest empty-event-type-is-default
   (let ((ev (decode (format nil "event: ~%data: data~%"))))
     (ok (null (sse-protocol:sse-event-type ev)))
