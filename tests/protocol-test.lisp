@@ -405,15 +405,27 @@
     (sse-protocol:close-sse conn :abort t)
     (ok (equal '((:second t)) closed))))
 
+(defun %double-colon-lines (dir)
+  "FILE:LINE of every line under DIR (relative to the system) whose code,
+   before any ; comment, holds a package-internal reference."
+  (let ((hits '())
+        (marker (coerce '(#\: #\:) 'string)))
+    (dolist (file (directory (merge-pathnames
+                              (make-pathname :name :wild :type "lisp")
+                              (asdf:system-relative-pathname "sse-protocol" dir))))
+      (with-open-file (in file)
+        (loop for line = (read-line in nil) while line
+              for n from 1
+              for code = (subseq line 0 (or (position #\; line) (length line)))
+              when (search marker code)
+                do (push (format nil "~a:~d" (file-namestring file) n) hits))))
+    hits))
+
 (deftest sources-use-no-internals
-  ;; Rule public-api-only: no pkg::name in this system's sources or tests.
-  (let ((hits '()))
-    (dolist (dir '("src/" "tests/"))
-      (dolist (file (directory (asdf:system-relative-pathname
-                                "sse-protocol" (concatenate 'string dir "*.lisp"))))
-        (with-open-file (in file)
-          (loop for line = (read-line in nil) while line
-                for n from 1
-                when (search (concatenate 'string "" (string #\:) (string #\:)) line)
-                  do (push (format nil "~a:~d" (file-namestring file) n) hits)))))
+  ;; Rule public-api-only: no package-internal references in sources or tests.
+  (ok (< 5 (length (directory (merge-pathnames
+                               (make-pathname :name :wild :type "lisp")
+                               (asdf:system-relative-pathname "sse-protocol" "tests/")))))
+      "the scan sees the files")
+  (let ((hits (append (%double-colon-lines "src/") (%double-colon-lines "tests/"))))
     (ok (null hits) (format nil "double-colon references: ~{~a~^, ~}" hits))))
