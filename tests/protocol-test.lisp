@@ -386,3 +386,34 @@
                       #\newline #\newline #\newline
                       #\newline #\newline #\newline)))
     (ok (events= (collect-string wire) (collect-octets wire)))))
+
+;;; sse-backend-http#14: a consume backend swaps the reader and the close
+;;; hook through exported accessors.
+
+(deftest connection-accessors
+  (let* ((closed '())
+         (conn (make-instance 'sse-protocol:sse-connection
+                              :url "http://example/sse"
+                              :reader (sse-protocol:make-sse-reader
+                                       (make-string-input-stream (wire :data "a")))
+                              :close (lambda (&key abort) (push (list :first abort) closed)))))
+    (setf (sse-protocol:sse-connection-reader conn)
+          (sse-protocol:make-sse-reader (make-string-input-stream (wire :data "b")))
+          (sse-protocol:sse-connection-closer conn)
+          (lambda (&key abort) (push (list :second abort) closed)))
+    (ok (equal "b" (sse-protocol:sse-event-data (sse-protocol:read-sse-event conn))))
+    (sse-protocol:close-sse conn :abort t)
+    (ok (equal '((:second t)) closed))))
+
+(deftest sources-use-no-internals
+  ;; Rule public-api-only: no pkg::name in this system's sources or tests.
+  (let ((hits '()))
+    (dolist (dir '("src/" "tests/"))
+      (dolist (file (directory (asdf:system-relative-pathname
+                                "sse-protocol" (concatenate 'string dir "*.lisp"))))
+        (with-open-file (in file)
+          (loop for line = (read-line in nil) while line
+                for n from 1
+                when (search (concatenate 'string "" (string #\:) (string #\:)) line)
+                  do (push (format nil "~a:~d" (file-namestring file) n) hits)))))
+    (ok (null hits) (format nil "double-colon references: ~{~a~^, ~}" hits))))

@@ -57,6 +57,22 @@
            #:sse-object-input-stream
            #:sse-object-output-stream
            #:make-sse-input-stream
-           #:make-sse-output-stream))
+           #:make-sse-output-stream
+           #:sse-limit-error
+           #:sse-parse-limit-error
+           #:sse-limit-error-limit
+           #:sse-limit-error-value
+           #:*sse-max-line-length*
+           #:*sse-max-event-size*
+           #:*sse-max-data-size*
+           #:+sse-max-retry+
+           #:skip-event
+           #:sse-reader-max-line-length
+           #:sse-reader-max-event-size
+           #:sse-reader-max-data-size
+           #:write-sse-event-with-keepalive
+           #:sse-keepalive-error
+           #:sse-keepalive-thread
+           #:sse-keepalive-stream))
 
 (in-package #:sse-protocol)

@@ -22,9 +22,30 @@ Dispatch follows WHATWG. `encode-sse-event` writes a bare `data:` line when an e
 
 Lines end at CR, LF or CRLF. `encode-sse-event` splits `data` and `comment` at the same three line ends, so a CR in data cannot start a new field (CR in data reads back as LF). A CR or LF in `id`, `event` or `retry` signals `sse-error`. A CR completes the line at once, so an event ending in CR dispatches on a live connection without waiting for more bytes. A `data:` field makes a block an event even when it also carries a comment.
 
-`retry:` is parsed onto `sse-reader-retry`. Client reconnect (`open-sse :reconnect t` — sleep that delay, reopen with `Last-Event-ID`) lives in **sse-backend-http**, not here.
+Reading is bounded. Three limits, each a special, a `make-sse-reader` option and a `read-sse-event` key (NIL = no limit):
 
-Keepalives (independent of object streams): comment `: ping` by default. `make-sse-keepalive` starts an idle timer; `read-sse-event` (and the default `backend-read-sse-event`) skips them unless `:include-keepalives t`. Style `:comment` | `:event`; interval via `*sse-keepalive-interval*` (default 15s) or `make-sse-keepalive :interval`.
+| Limit | Default | Counts |
+|---|---|---|
+| `*sse-max-line-length*` | 8 MiB | one line (octets on a binary stream, characters on a character stream) |
+| `*sse-max-event-size*` | 16 MiB | all lines of one event, comments included |
+| `*sse-max-data-size*` | 16 MiB | the joined data buffer |
+
+Past one: `sse-parse-limit-error` (an `sse-decode-error` and an `sse-limit-error`, with `sse-limit-error-limit` / `-value`; the input is not in the report). Restart `skip-event` drops the rest of that event without keeping it and reads the next one:
+
+```lisp
+(handler-bind ((sse-protocol:sse-limit-error #'sse-protocol:skip-event))
+  (sse-protocol:read-sse-event reader))
+```
+
+A binary stream is decoded as UTF-8 with replacement (U+FFFD), as WHATWG says, through encoding-protocol.
+
+`retry:` is parsed onto `sse-reader-retry`: ASCII digits only (WHATWG), anything else is ignored; more than 18 significant digits read as `+sse-max-retry+`. An `id:` holding NUL is ignored. Vectors: `tests/fixtures/retry-id-vectors.sexp`, from `scripts/gen-retry-id-vectors.py` (WHATWG expectations, httpx-sse as second reference: 13 of 22 agree; httpx-sse reads retry with `int()`).
+
+A consume backend swaps the reader and the close hook with `(setf sse-connection-reader)` and `(setf sse-connection-closer)`.
+
+Client reconnect (`open-sse :reconnect t` — sleep that delay, reopen with `Last-Event-ID`) lives in **sse-backend-http**, not here.
+
+Keepalives (independent of object streams): comment `: ping` by default. `make-sse-keepalive` starts an idle timer; `read-sse-event` (and the default `backend-read-sse-event`) skips them unless `:include-keepalives t`. Style `:comment` | `:event`; interval via `*sse-keepalive-interval*` (default 15s) or `make-sse-keepalive :interval`. With a keepalive running, write events with `write-sse-event-with-keepalive` (same lock, notes activity), so a keepalive never lands inside an event. The thread ends by itself when a write fails; the error is in `sse-keepalive-error`.
 
 Object streams (`io-protocol`, independent of keepalives):
 
