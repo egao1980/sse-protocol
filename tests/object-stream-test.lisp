@@ -44,7 +44,7 @@
       (let ((next (%replacing-next c)))
         (when next
           (setf (%replacing-next c) nil
-                (slot-value c 'sse-protocol::reader) next)
+                (sse-protocol:sse-connection-reader c) next)
           (sse-protocol:read-sse-event next
                                        :include-empty include-empty
                                        :include-keepalives include-keepalives)))))
