@@ -16,8 +16,8 @@
   :in-order-to ((test-op (test-op "sse-protocol/tests"))))
 
 (defsystem "sse-protocol/tests"
-  :depends-on ("sse-protocol" "rove" "trivial-gray-streams" "bordeaux-threads" "babel"
-               "encoding-protocol")
+  :depends-on ("sse-protocol" (:version "rove" "0.15.1") (:version "rove-fixtures" "0.1.2")
+               "trivial-gray-streams" "bordeaux-threads" "babel" "encoding-protocol")
   :pathname "tests"
   :serial t
   :components ((:file "package")
